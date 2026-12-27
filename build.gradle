@@ -26,8 +26,12 @@ subprojects {
     }
 
     ext['testcontainers.version'] = catalog.versions.testcontainers.get()
+    ext['tomcat.version'] = '10.1.62'
 
     dependencyManagement {
+        dependencies {
+            dependency 'org.bouncycastle:bcprov-jdk18on:1.85'
+        }
         imports {
             mavenBom SpringBootPlugin.BOM_COORDINATES
             mavenBom "org.springframework.cloud:spring-cloud-dependencies:${catalog.versions.spring.cloud.get()}"
