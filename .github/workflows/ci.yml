@@ -82,6 +82,7 @@ jobs:
           image-ref: hospital-${{ matrix.service }}:ci
           severity: CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore
           exit-code: '1'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

@@ -1,0 +1,6 @@
+# Spring Framework 6.2.20 fixes are enterprise-only; the public fix is 7.0.9.
+# These services do not configure XsltView or SSE view/function endpoints.
+# Remove these exceptions when the project can upgrade to Spring Framework 7.
+CVE-2026-47884
+CVE-2026-47890
+CVE-2026-59313
