@@ -1,0 +1,13 @@
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  application:
+    name: patient-service
+  config:
+    import:
+      - classpath:hospital-defaults.yml
+      - classpath:hospital-db.yml
+hospital:
+  db:
+    name: patient_db
+    user: patient_user

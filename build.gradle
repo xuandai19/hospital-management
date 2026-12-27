@@ -1,0 +1,102 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+plugins {
+    id 'base'
+    alias(libs.plugins.spring.boot) apply false
+    alias(libs.plugins.spring.dependency.management) apply false
+}
+
+def catalog = libs
+
+allprojects {
+    group = 'vn.hospital'
+    version = findProperty('appVersion') ?: '1.0.0'
+}
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'io.spring.dependency-management'
+    apply plugin: 'jacoco'
+    apply plugin: 'checkstyle'
+
+    repositories { mavenCentral() }
+
+    java {
+        toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    }
+
+    ext['testcontainers.version'] = catalog.versions.testcontainers.get()
+
+    dependencyManagement {
+        imports {
+            mavenBom SpringBootPlugin.BOM_COORDINATES
+            mavenBom "org.springframework.cloud:spring-cloud-dependencies:${catalog.versions.spring.cloud.get()}"
+        }
+    }
+
+    dependencies {
+        testImplementation 'org.springframework.boot:spring-boot-starter-test'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-parameters', '-Xlint:deprecation']
+    }
+
+    // ./gradlew test            -> unit test (không cần Docker)
+    // ./gradlew integrationTest -> test gắn @Tag("integration") (cần Docker cho Testcontainers)
+    // ./gradlew check           -> cả hai + checkstyle + JaCoCo
+    tasks.named('test') {
+        useJUnitPlatform { excludeTags 'integration' }
+    }
+
+    def integrationTest = tasks.register('integrationTest', Test) {
+        group = 'verification'
+        description = 'Integration tests (Testcontainers).'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform { includeTags 'integration' }
+        shouldRunAfter tasks.named('test')
+    }
+
+    tasks.withType(Test).configureEach {
+        testLogging {
+            events 'failed', 'skipped'
+            exceptionFormat = 'full'
+        }
+    }
+
+    jacoco { toolVersion = catalog.versions.jacoco.get() }
+
+    tasks.named('jacocoTestReport') {
+        executionData.setFrom(fileTree(layout.buildDirectory).include('jacoco/*.exec'))
+        mustRunAfter tasks.withType(Test)
+        reports {
+            xml.required = true
+            html.required = true
+        }
+    }
+
+    checkstyle {
+        toolVersion = catalog.versions.checkstyle.get()
+        configFile = rootProject.file('config/checkstyle/checkstyle.xml')
+        maxWarnings = 0
+    }
+
+    tasks.named('check') {
+        dependsOn integrationTest, tasks.named('jacocoTestReport')
+    }
+}
+
+tasks.register('aggregateTestReport', TestReport) {
+    group = 'verification'
+    description = 'Gộp báo cáo test của mọi module vào build/reports/all-tests.'
+    destinationDirectory = layout.buildDirectory.dir('reports/all-tests')
+    testResults.from(provider {
+        subprojects.collectMany { sub ->
+            ['test', 'integrationTest'].collect { sub.file("build/test-results/${it}/binary") }
+        }.findAll { it.exists() }
+    })
+    mustRunAfter subprojects.collect { it.tasks.withType(Test) }
+}

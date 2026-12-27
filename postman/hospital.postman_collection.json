@@ -1,0 +1,278 @@
+{
+ "info": {
+  "name": "Hospital Management",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "event": [
+  {
+   "listen": "prerequest",
+   "script": {
+    "type": "text/javascript",
+    "exec": [
+     "// Sinh JWT HS256 tu bien jwtSecret (chi dung cho demo)",
+     "const b64 = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/,'').replace(/\\+/g,'-').replace(/\\//g,'_');",
+     "const enc = o => b64(CryptoJS.enc.Utf8.parse(JSON.stringify(o)));",
+     "const now = Math.floor(Date.now()/1000);",
+     "const role = pm.variables.get('role') || 'ADMIN';",
+     "const claims = {iss:'hospital-demo', sub:'postman', role, iat:now, exp:now+3600};",
+     "if (role === 'PATIENT') claims.patientId = Number(pm.variables.get('patientId'));",
+     "const data = enc({alg:'HS256',typ:'JWT'}) + '.' + enc(claims);",
+     "pm.variables.set('token', data + '.' + b64(CryptoJS.HmacSHA256(data, pm.variables.get('jwtSecret'))));"
+    ]
+   }
+  }
+ ],
+ "variable": [
+  {
+   "key": "gatewayUrl",
+   "value": "http://localhost:8080"
+  },
+  {
+   "key": "jwtSecret",
+   "value": ""
+  },
+  {
+   "key": "role",
+   "value": "ADMIN"
+  },
+  {
+   "key": "patientId",
+   "value": ""
+  },
+  {
+   "key": "slotId",
+   "value": ""
+  },
+  {
+   "key": "appointmentId",
+   "value": ""
+  },
+  {
+   "key": "invoiceId",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "1. Tạo bệnh nhân",
+   "request": {
+    "method": "POST",
+    "url": "{{gatewayUrl}}/api/patients",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     },
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\"fullName\":\"Demo Postman\",\"dateOfBirth\":\"1990-01-01\",\"gender\":\"OTHER\",\"phone\":\"{{phone}}\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code < 300) pm.collectionVariables.set('patientId', pm.response.json().id);"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.variables.set('phone', '09' + String(Math.floor(Math.random()*1e8)).padStart(8,'0'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "2. Slot trống",
+   "request": {
+    "method": "GET",
+    "url": "{{gatewayUrl}}/api/doctors/1/slots",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     }
+    ]
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const s=pm.response.json(); if(s.length) pm.collectionVariables.set('slotId', s[0].id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "3. Đặt lịch",
+   "request": {
+    "method": "POST",
+    "url": "{{gatewayUrl}}/api/appointments",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     },
+     {
+      "key": "Idempotency-Key",
+      "value": "postman-{{patientId}}-{{slotId}}"
+     },
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\"patientId\":{{patientId}},\"slotId\":{{slotId}}}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code < 300) pm.collectionVariables.set('appointmentId', pm.response.json().id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "4. Xác nhận",
+   "request": {
+    "method": "PUT",
+    "url": "{{gatewayUrl}}/api/appointments/{{appointmentId}}/confirm",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     }
+    ]
+   }
+  },
+  {
+   "name": "5. Ghi kết quả khám",
+   "request": {
+    "method": "POST",
+    "url": "{{gatewayUrl}}/api/examinations",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     },
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\"appointmentId\":{{appointmentId}},\"diagnosis\":\"Kết quả mô phỏng\"}"
+    }
+   }
+  },
+  {
+   "name": "6. Hoá đơn",
+   "request": {
+    "method": "GET",
+    "url": "{{gatewayUrl}}/api/billings?patientId={{patientId}}",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     }
+    ]
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const p=pm.response.json(); if(p.items.length) pm.collectionVariables.set('invoiceId', p.items[0].id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "7. Thanh toán",
+   "request": {
+    "method": "POST",
+    "url": "{{gatewayUrl}}/api/billings/{{invoiceId}}/pay",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     },
+     {
+      "key": "Idempotency-Key",
+      "value": "pay-{{invoiceId}}"
+     }
+    ]
+   }
+  },
+  {
+   "name": "8. Thông báo",
+   "request": {
+    "method": "GET",
+    "url": "{{gatewayUrl}}/api/notifications?patientId={{patientId}}",
+    "header": [
+     {
+      "key": "Authorization",
+      "value": "Bearer {{token}}"
+     },
+     {
+      "key": "X-Correlation-Id",
+      "value": "postman-{{$timestamp}}"
+     }
+    ]
+   }
+  }
+ ]
+}

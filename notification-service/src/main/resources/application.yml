@@ -1,0 +1,14 @@
+server:
+  port: ${SERVER_PORT:8086}
+spring:
+  application:
+    name: notification-service
+  config:
+    import:
+      - classpath:hospital-defaults.yml
+      - classpath:hospital-db.yml
+      - classpath:hospital-rabbit.yml
+hospital:
+  db:
+    name: notification_db
+    user: notification_user

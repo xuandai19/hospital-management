@@ -1,0 +1,10 @@
+rootProject.name = 'hospital-management'
+
+include 'common-observability'
+include 'api-gateway'
+include 'patient-service'
+include 'doctor-service'
+include 'appointment-service'
+include 'examination-service'
+include 'billing-service'
+include 'notification-service'

@@ -1,0 +1,170 @@
+# Hạ tầng: PostgreSQL, RabbitMQ, EFK, Prometheus, Grafana. Tổng mem_limit = 3168 MB.
+name: hospital-infra
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=120"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      PATIENT_DB_PASSWORD: ${PATIENT_DB_PASSWORD:?}
+      DOCTOR_DB_PASSWORD: ${DOCTOR_DB_PASSWORD:?}
+      APPOINTMENT_DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+      EXAMINATION_DB_PASSWORD: ${EXAMINATION_DB_PASSWORD:?}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init-db.sh:/docker-entrypoint-initdb.d/10-init-db.sh:ro
+      - ./postgres/init-db.sql:/init/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    mem_limit: 512m
+    cpus: 0.25
+
+  rabbitmq:
+    <<: *common
+    image: rabbitmq:4.0-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-hospital.conf:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      # nc thay cho rabbitmq-diagnostics: lệnh sau khởi động thêm một Erlang VM, quá nặng với 320 MB.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5672"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 120s
+    mem_limit: 320m
+    cpus: 0.15
+
+  elasticsearch:
+    <<: *common
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ES_JAVA_OPTS: -Xms640m -Xmx640m
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 180s
+    mem_limit: 1280m
+    cpus: 0.35
+
+  es-setup:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    volumes:
+      - ./elasticsearch/setup.sh:/setup.sh:ro
+    entrypoint: ["sh", "/setup.sh"]
+    mem_limit: 32m
+
+  kibana:
+    <<: *common
+    image: docker.elastic.co/kibana/kibana:8.19.0
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      NODE_OPTIONS: --max-old-space-size=384
+      TELEMETRY_OPTIN: "false"
+    ports:
+      - "127.0.0.1:5601:5601"
+    mem_limit: ${KIBANA_MEM_LIMIT:-512m}
+    cpus: ${CPU_KIBANA:-0.15}
+
+  fluent-bit:
+    <<: *common
+    image: fluent/fluent-bit:3.2.10
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/hospital.conf"]
+    volumes:
+      - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/hospital.conf:ro
+      - ./fluent-bit/parsers.conf:/fluent-bit/etc/hospital-parsers.conf:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - fluentbit-state:/state
+    mem_limit: 96m
+    cpus: 0.05
+
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    mem_limit: 256m
+    cpus: 0.10
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 192m
+    cpus: 0.05
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  es-data:
+  fluentbit-state:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  default:
+    name: hospital-net

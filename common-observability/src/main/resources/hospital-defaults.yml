@@ -1,0 +1,38 @@
+server:
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 30
+      min-spare: 4
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s
+  info:
+    env:
+      enabled: true
+info:
+  app:
+    name: ${spring.application.name}
+    version: ${APP_VERSION:local}
+hospital:
+  # Chỉ bật khi demo rollback: service tự báo health DOWN.
+  fault-inject: ${FAULT_INJECT:false}
+logging:
+  structured:
+    format:
+      console: vn.hospital.common.logging.HospitalLogFormatter

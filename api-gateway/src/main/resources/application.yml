@@ -1,0 +1,47 @@
+server:
+  port: ${SERVER_PORT:8080}
+# Actuator chạy cổng riêng, không publish ra Internet.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9090}
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: classpath:hospital-defaults.yml
+  http:
+    client:
+      connect-timeout: 2s
+      read-timeout: 15s
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: patient-service
+              uri: ${PATIENT_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/patients/**
+            - id: doctor-service
+              uri: ${DOCTOR_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/doctors/**
+            - id: appointment-service
+              uri: ${APPOINTMENT_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/appointments/**
+            - id: examination-service
+              uri: ${EXAMINATION_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/examinations/**
+            - id: billing-service
+              uri: ${BILLING_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/billings/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/notifications/**
+hospital:
+  security:
+    jwt-secret: ${JWT_SECRET}

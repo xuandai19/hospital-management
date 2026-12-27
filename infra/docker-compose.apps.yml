@@ -1,0 +1,168 @@
+# 7 service ứng dụng. Tổng mem_limit = 2336 MB. Cần network hospital-net (tạo bởi docker-compose.infra.yml).
+name: hospital-apps
+
+x-app: &app
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-health: &health
+  interval: 15s
+  timeout: 10s
+  retries: 8
+  # JVM khởi động chậm khi bị giới hạn 0.10-0.20 vCPU.
+  start_period: 300s
+
+x-env: &env
+  DB_HOST: postgres
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: ${RABBITMQ_USER:?}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+
+services:
+  patient-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-patient-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: patient-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${PATIENT_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx192m"
+      FAULT_INJECT: ${FAULT_PATIENT:-false}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8081/actuator/health"]
+    mem_limit: 320m
+    cpus: ${CPU_PATIENT:-0.15}
+
+  doctor-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-doctor-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: doctor-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${DOCTOR_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx192m"
+      FAULT_INJECT: ${FAULT_DOCTOR:-false}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8082/actuator/health"]
+    mem_limit: 320m
+    cpus: ${CPU_DOCTOR:-0.15}
+
+  appointment-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-appointment-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: appointment-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx256m"
+      FAULT_INJECT: ${FAULT_APPOINTMENT:-false}
+      DOCTOR_SERVICE_URL: http://doctor-service:8082
+      PATIENT_SERVICE_URL: http://patient-service:8081
+      CLIENT_READ_TIMEOUT: 3s
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8083/actuator/health"]
+    mem_limit: 384m
+    cpus: ${CPU_APPOINTMENT:-0.20}
+
+  examination-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-examination-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: examination-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${EXAMINATION_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx192m"
+      FAULT_INJECT: ${FAULT_EXAMINATION:-false}
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8083
+      CLIENT_READ_TIMEOUT: 3s
+      EXAM_DEFAULT_FEE: ${EXAM_DEFAULT_FEE:-200000}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8084/actuator/health"]
+    mem_limit: 320m
+    cpus: ${CPU_EXAMINATION:-0.15}
+
+  billing-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-billing-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: billing-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${BILLING_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx192m"
+      FAULT_INJECT: ${FAULT_BILLING:-false}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8085/actuator/health"]
+    mem_limit: 320m
+    cpus: ${CPU_BILLING:-0.15}
+
+  notification-service:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-notification-service:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: notification-service
+    environment:
+      <<: *env
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx192m"
+      FAULT_INJECT: ${FAULT_NOTIFICATION:-false}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8086/actuator/health"]
+    mem_limit: 288m
+    cpus: ${CPU_NOTIFICATION:-0.10}
+
+  api-gateway:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER:-local}/hospital-api-gateway:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      args:
+        SERVICE: api-gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?}
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xmx256m"
+      FAULT_INJECT: ${FAULT_API_GATEWAY:-false}
+      PATIENT_SERVICE_URL: http://patient-service:8081
+      DOCTOR_SERVICE_URL: http://doctor-service:8082
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8083
+      EXAMINATION_SERVICE_URL: http://examination-service:8084
+      BILLING_SERVICE_URL: http://billing-service:8085
+      NOTIFICATION_SERVICE_URL: http://notification-service:8086
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:9090/actuator/health"]
+    mem_limit: 384m
+    cpus: ${CPU_API_GATEWAY:-0.15}
+
+networks:
+  default:
+    name: hospital-net
+    external: true
